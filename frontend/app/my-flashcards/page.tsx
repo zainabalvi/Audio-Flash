@@ -9,6 +9,13 @@ const API_URL = "http://127.0.0.1:8000";
 const TOKEN_KEY = "audio_flash_token";
 const CURRENT_CARD_IDS_KEY = "audio_flash_current_card_ids";
 
+const CATEGORY_OPTIONS = [
+  { value: "All", label: "All categories" },
+  { value: "concept", label: "Concept" },
+  { value: "definition", label: "Definition" },
+  { value: "formula", label: "Formula" },
+];
+
 type Flashcard = {
   id: number;
   question: string;
@@ -22,6 +29,27 @@ type EditValues = {
   category: string;
 };
 
+function normalizeCategory(category?: string | null) {
+  const normalized = (category || "concept")
+    .trim()
+    .toLowerCase()
+    .replaceAll(" ", "_");
+
+  if (normalized === "concepts") return "concept";
+  if (normalized === "definitions") return "definition";
+  if (normalized === "formulas") return "formula";
+
+  return normalized;
+}
+
+function categoryLabel(category?: string | null) {
+  const normalized = normalizeCategory(category).replaceAll("_", " ");
+
+  return normalized.replace(/\b\w/g, (character) =>
+    character.toUpperCase()
+  );
+}
+
 export default function MyFlashcardsPage() {
   const router = useRouter();
 
@@ -34,13 +62,19 @@ export default function MyFlashcardsPage() {
   const [revealedCards, setRevealedCards] = useState<number[]>([]);
   const [viewCard, setViewCard] = useState<Flashcard | null>(null);
   const [editingCard, setEditingCard] = useState<Flashcard | null>(null);
+
   const [editValues, setEditValues] = useState<EditValues>({
     question: "",
     answer: "",
     category: "concept",
   });
+
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  // Batch-operation state
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [deletingSelected, setDeletingSelected] = useState(false);
 
   const loadFlashcards = useCallback(async () => {
     const token = localStorage.getItem(TOKEN_KEY);
@@ -55,9 +89,7 @@ export default function MyFlashcardsPage() {
 
     try {
       const response = await fetch(`${API_URL}/api/flashcards/`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
 
@@ -74,22 +106,20 @@ export default function MyFlashcardsPage() {
       const data: unknown = await response.json();
 
       if (!Array.isArray(data)) {
-        throw new Error("The server returned an unexpected flashcard format.");
+        throw new Error(
+          "The server returned an unexpected flashcard format."
+        );
       }
 
       const allCards = data as Flashcard[];
       const savedIds = localStorage.getItem(CURRENT_CARD_IDS_KEY);
 
-      // Display only the latest generated set when its IDs are available.
-      // Older flashcards remain saved in the backend database.
       if (savedIds !== null) {
         try {
           const ids: unknown = JSON.parse(savedIds);
 
           if (Array.isArray(ids)) {
-            const latestIds = new Set(
-              ids.map((id) => String(id))
-            );
+            const latestIds = new Set(ids.map((id) => String(id)));
 
             setFlashcards(
               allCards.filter((card) => latestIds.has(String(card.id)))
@@ -101,7 +131,6 @@ export default function MyFlashcardsPage() {
           setFlashcards(allCards);
         }
       } else {
-        // If the user has never generated a tracked set, show all cards.
         setFlashcards(allCards);
       }
     } catch (err) {
@@ -117,35 +146,28 @@ export default function MyFlashcardsPage() {
     void loadFlashcards();
   }, [loadFlashcards]);
 
-  const categories = useMemo(
-    () => [
-      "All",
-      ...Array.from(
-        new Set(
-          flashcards
-            .map((card) => card.category || "concept")
-            .filter(Boolean)
-        )
-      ),
-    ],
-    [flashcards]
-  );
-
   const filteredCards = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     return flashcards.filter((card) => {
-      const matchesSearch =
-        card.question.toLowerCase().includes(term) ||
-        card.answer.toLowerCase().includes(term);
+      const question = (card.question || "").toLowerCase();
+      const answer = (card.answer || "").toLowerCase();
 
-      const category = card.category || "concept";
+      const matchesSearch =
+        question.includes(term) || answer.includes(term);
+
       const matchesCategory =
-        categoryFilter === "All" || category === categoryFilter;
+        categoryFilter === "All" ||
+        normalizeCategory(card.category) === categoryFilter;
 
       return matchesSearch && matchesCategory;
     });
   }, [flashcards, search, categoryFilter]);
+
+  function clearFilters() {
+    setSearch("");
+    setCategoryFilter("All");
+  }
 
   function toggleReveal(id: number) {
     setRevealedCards((current) =>
@@ -160,7 +182,7 @@ export default function MyFlashcardsPage() {
     setEditValues({
       question: card.question,
       answer: card.answer,
-      category: card.category || "concept",
+      category: normalizeCategory(card.category),
     });
     setViewCard(null);
     setError("");
@@ -229,7 +251,8 @@ export default function MyFlashcardsPage() {
             ? {
                 ...card,
                 ...updatedCard,
-                question: updatedCard.question ?? editValues.question.trim(),
+                question:
+                  updatedCard.question ?? editValues.question.trim(),
                 answer: updatedCard.answer ?? editValues.answer.trim(),
                 category: updatedCard.category ?? editValues.category,
               }
@@ -249,6 +272,8 @@ export default function MyFlashcardsPage() {
   }
 
   async function deleteCard(card: Flashcard) {
+    if (deletingSelected || deletingId !== null) return;
+
     const confirmed = window.confirm(
       `Delete this flashcard?\n\n${card.question}\n\nThis permanently deletes this card from your database.`
     );
@@ -271,9 +296,7 @@ export default function MyFlashcardsPage() {
         `${API_URL}/api/flashcards/${card.id}`,
         {
           method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
@@ -287,11 +310,15 @@ export default function MyFlashcardsPage() {
       setFlashcards((current) =>
         current.filter((item) => item.id !== card.id)
       );
+
       setRevealedCards((current) =>
         current.filter((id) => id !== card.id)
       );
 
-      // Keep the latest-set list in sync without deleting other cards.
+      setSelectedIds((current) =>
+        current.filter((id) => id !== card.id)
+      );
+
       const savedIds = localStorage.getItem(CURRENT_CARD_IDS_KEY);
 
       if (savedIds) {
@@ -301,16 +328,21 @@ export default function MyFlashcardsPage() {
           if (Array.isArray(ids)) {
             localStorage.setItem(
               CURRENT_CARD_IDS_KEY,
-              JSON.stringify(ids.filter((id) => String(id) !== String(card.id)))
+              JSON.stringify(
+                ids.filter((id) => String(id) !== String(card.id))
+              )
             );
           }
         } catch {
-          // The card was deleted successfully; ignore malformed local data.
+          // Ignore malformed local data after successful server deletion.
         }
       }
 
       setSuccess("Flashcard deleted successfully.");
-      if (viewCard?.id === card.id) setViewCard(null);
+
+      if (viewCard?.id === card.id) {
+        setViewCard(null);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not delete flashcard."
@@ -320,8 +352,146 @@ export default function MyFlashcardsPage() {
     }
   }
 
-  function categoryLabel(category?: string | null) {
-    return (category || "concept").replaceAll("_", " ");
+  // Select or deselect an individual flashcard.
+  function toggleSelected(id: number) {
+    setSelectedIds((current) =>
+      current.includes(id)
+        ? current.filter((selectedId) => selectedId !== id)
+        : [...current, id]
+    );
+  }
+
+  // Select or deselect cards currently shown by the filters.
+  function toggleSelectAll() {
+    const visibleIds = filteredCards.map((card) => card.id);
+
+    const allVisibleSelected =
+      visibleIds.length > 0 &&
+      visibleIds.every((id) => selectedIds.includes(id));
+
+    if (allVisibleSelected) {
+      setSelectedIds((current) =>
+        current.filter((id) => !visibleIds.includes(id))
+      );
+    } else {
+      setSelectedIds((current) =>
+        Array.from(new Set([...current, ...visibleIds]))
+      );
+    }
+  }
+
+  // Delete all selected cards, continuing even if one deletion fails.
+  async function deleteSelectedCards() {
+    const cardsToDelete = flashcards.filter((card) =>
+      selectedIds.includes(card.id)
+    );
+
+    if (
+      cardsToDelete.length === 0 ||
+      deletingSelected ||
+      deletingId !== null
+    ) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete ${cardsToDelete.length} selected flashcard(s)?`
+    );
+
+    if (!confirmed) return;
+
+    const token = localStorage.getItem(TOKEN_KEY);
+
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+
+    setDeletingSelected(true);
+    setError("");
+    setSuccess("");
+
+    const deletedIds: number[] = [];
+    const failedIds: number[] = [];
+
+    try {
+      for (const card of cardsToDelete) {
+        try {
+          const response = await fetch(
+            `${API_URL}/api/flashcards/${card.id}`,
+            {
+              method: "DELETE",
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            }
+          );
+
+          if (response.ok) {
+            deletedIds.push(card.id);
+          } else {
+            failedIds.push(card.id);
+          }
+        } catch {
+          failedIds.push(card.id);
+        }
+      }
+
+      if (deletedIds.length > 0) {
+        setFlashcards((current) =>
+          current.filter((card) => !deletedIds.includes(card.id))
+        );
+
+        setRevealedCards((current) =>
+          current.filter((id) => !deletedIds.includes(id))
+        );
+
+        setSelectedIds((current) =>
+          current.filter((id) => !deletedIds.includes(id))
+        );
+
+        setViewCard((current) =>
+          current && deletedIds.includes(current.id) ? null : current
+        );
+
+        const savedIds = localStorage.getItem(CURRENT_CARD_IDS_KEY);
+
+        if (savedIds) {
+          try {
+            const ids: unknown = JSON.parse(savedIds);
+
+            if (Array.isArray(ids)) {
+              localStorage.setItem(
+                CURRENT_CARD_IDS_KEY,
+                JSON.stringify(
+                  ids.filter(
+                    (id) => !deletedIds.includes(Number(id))
+                  )
+                )
+              );
+            }
+          } catch {
+            // The database deletions have already succeeded.
+          }
+        }
+
+        setSuccess(
+          `${deletedIds.length} flashcard(s) deleted successfully.`
+        );
+      }
+
+      if (failedIds.length > 0) {
+        setError(
+          `${failedIds.length} flashcard(s) could not be deleted. Please try again.`
+        );
+      }
+    } catch {
+      setError(
+        "An unexpected error occurred while deleting selected flashcards."
+      );
+    } finally {
+      setDeletingSelected(false);
+    }
   }
 
   return (
@@ -333,7 +503,9 @@ export default function MyFlashcardsPage() {
               ♬
             </div>
             <div>
-              <p className="text-xl font-black text-violet-950">AudioFlash</p>
+              <p className="text-xl font-black text-violet-950">
+                AudioFlash
+              </p>
               <p className="text-[10px] font-bold tracking-[0.2em] text-violet-500">
                 YOUR AI STUDY PARTNER
               </p>
@@ -417,16 +589,20 @@ export default function MyFlashcardsPage() {
                   {flashcards.length}
                 </p>
               </div>
+
               <div className="rounded-2xl border border-violet-100 bg-white p-5 shadow-sm">
                 <p className="text-sm font-semibold text-slate-500">
                   Answers revealed
                 </p>
                 <p className="mt-2 text-3xl font-black text-indigo-600">
-                  {revealedCards.filter((id) =>
-                    flashcards.some((card) => card.id === id)
-                  ).length}
+                  {
+                    revealedCards.filter((id) =>
+                      flashcards.some((card) => card.id === id)
+                    ).length
+                  }
                 </p>
               </div>
+
               <div className="rounded-2xl border border-violet-100 bg-white p-5 shadow-sm">
                 <p className="text-sm font-semibold text-slate-500">
                   Matching cards
@@ -437,6 +613,7 @@ export default function MyFlashcardsPage() {
               </div>
             </div>
 
+            {/* Search and category filters */}
             <div className="mb-6 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm sm:p-5">
               <div className="grid gap-4 md:grid-cols-[1fr_220px_auto]">
                 <div>
@@ -448,6 +625,7 @@ export default function MyFlashcardsPage() {
                   </label>
                   <input
                     id="card-search"
+                    type="search"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder="Search questions or answers..."
@@ -468,11 +646,9 @@ export default function MyFlashcardsPage() {
                     onChange={(event) => setCategoryFilter(event.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
                   >
-                    {categories.map((category) => (
-                      <option key={category} value={category}>
-                        {category === "All"
-                          ? "All categories"
-                          : categoryLabel(category)}
+                    {CATEGORY_OPTIONS.map((category) => (
+                      <option key={category.value} value={category.value}>
+                        {category.label}
                       </option>
                     ))}
                   </select>
@@ -480,16 +656,52 @@ export default function MyFlashcardsPage() {
 
                 <div className="flex items-end">
                   <button
-                    onClick={() => {
-                      setSearch("");
-                      setCategoryFilter("All");
-                    }}
-                    className="w-full rounded-xl border border-violet-200 px-4 py-3 font-bold text-violet-700 transition hover:bg-violet-50 md:w-auto"
+                    type="button"
+                    onClick={clearFilters}
+                    className="w-full rounded-xl bg-purple-100 px-4 py-3 font-semibold text-purple-700 transition hover:bg-purple-200 md:w-auto"
                   >
-                    Clear filters
+                    Clear Filters
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* Batch operations */}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  disabled={filteredCards.length === 0 || deletingSelected}
+                  className="rounded-xl border border-violet-200 px-4 py-2.5 text-sm font-bold text-violet-700 transition hover:bg-violet-50 disabled:opacity-50"
+                >
+                  {filteredCards.length > 0 &&
+                  filteredCards.every((card) =>
+                    selectedIds.includes(card.id)
+                  )
+                    ? "Deselect All"
+                    : "Select All"}
+                </button>
+
+                <span className="text-sm font-semibold text-slate-500">
+                  {selectedIds.length} selected
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void deleteSelectedCards()}
+                disabled={
+                  selectedIds.length === 0 ||
+                  deletingSelected ||
+                  deletingId !== null
+                }
+                className="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {deletingSelected
+                  ? "Deleting selected..."
+                  : "Delete Selected"}
+              </button>
             </div>
 
             {error && (
@@ -526,8 +738,8 @@ export default function MyFlashcardsPage() {
                   No flashcards in your latest set
                 </h2>
                 <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-                  Upload a lecture or paste a transcript to generate a fresh set
-                  of interactive flashcards.
+                  Upload a lecture or paste a transcript to generate a fresh
+                  set of interactive flashcards.
                 </p>
                 <Link
                   href="/upload-lectures"
@@ -542,8 +754,15 @@ export default function MyFlashcardsPage() {
                   No matching flashcards
                 </h2>
                 <p className="mt-2 text-sm text-slate-500">
-                  Try another search term or category.
+                  Try another search term or category, or clear your filters.
                 </p>
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-4 rounded-xl bg-violet-600 px-5 py-3 font-bold text-white transition hover:bg-violet-700"
+                >
+                  Show all cards
+                </button>
               </div>
             ) : (
               <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-3">
@@ -557,10 +776,22 @@ export default function MyFlashcardsPage() {
                     >
                       <div className="h-1.5 bg-gradient-to-r from-violet-500 via-purple-500 to-indigo-500" />
 
-                      <div className="flex items-center justify-between px-5 pt-5">
-                        <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold capitalize text-violet-700">
-                          {categoryLabel(card.category)}
-                        </span>
+                      <div className="flex items-center justify-between gap-3 px-5 pt-5">
+                        <label className="flex cursor-pointer items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(card.id)}
+                            onChange={() => toggleSelected(card.id)}
+                            disabled={deletingSelected}
+                            aria-label={`Select flashcard: ${card.question}`}
+                            className="h-4 w-4 accent-violet-600"
+                          />
+
+                          <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-700">
+                            {categoryLabel(card.category)}
+                          </span>
+                        </label>
+
                         <span className="text-xs font-bold text-slate-400">
                           CARD {String(index + 1).padStart(2, "0")}
                         </span>
@@ -592,6 +823,7 @@ export default function MyFlashcardsPage() {
                         )}
 
                         <button
+                          type="button"
                           onClick={() => toggleReveal(card.id)}
                           className="mt-4 text-sm font-bold text-violet-700 transition hover:text-violet-900"
                         >
@@ -601,6 +833,7 @@ export default function MyFlashcardsPage() {
 
                       <div className="grid grid-cols-3 gap-2 border-t border-violet-50 bg-violet-50/50 p-4">
                         <button
+                          type="button"
                           onClick={() => {
                             setViewCard(card);
                             setError("");
@@ -610,14 +843,20 @@ export default function MyFlashcardsPage() {
                         >
                           View
                         </button>
+
                         <button
+                          type="button"
                           onClick={() => startEditing(card)}
                           className="rounded-lg bg-violet-600 px-2 py-2.5 text-sm font-bold text-white transition hover:bg-violet-700"
                         >
                           Edit
                         </button>
+
                         <button
-                          disabled={deletingId === card.id}
+                          type="button"
+                          disabled={
+                            deletingId === card.id || deletingSelected
+                          }
                           onClick={() => void deleteCard(card)}
                           className="rounded-lg border border-rose-200 bg-white px-2 py-2.5 text-sm font-bold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -635,6 +874,7 @@ export default function MyFlashcardsPage() {
                 Showing {filteredCards.length} of {flashcards.length} cards
               </p>
               <button
+                type="button"
                 onClick={() => void loadFlashcards()}
                 className="rounded-xl border border-violet-200 bg-white px-4 py-2.5 font-bold text-violet-700 transition hover:bg-violet-50"
               >
@@ -645,6 +885,7 @@ export default function MyFlashcardsPage() {
         </main>
       </div>
 
+      {/* View flashcard dialog */}
       {viewCard && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
@@ -670,6 +911,7 @@ export default function MyFlashcardsPage() {
                 </h2>
               </div>
               <button
+                type="button"
                 onClick={() => setViewCard(null)}
                 aria-label="Close view"
                 className="rounded-xl px-3 py-2 text-xl text-slate-500 hover:bg-violet-50 hover:text-violet-700"
@@ -694,12 +936,14 @@ export default function MyFlashcardsPage() {
 
             <div className="mt-6 flex flex-wrap justify-end gap-3">
               <button
+                type="button"
                 onClick={() => setViewCard(null)}
                 className="rounded-xl border border-slate-200 px-5 py-3 font-bold text-slate-600 hover:bg-slate-50"
               >
                 Close
               </button>
               <button
+                type="button"
                 onClick={() => startEditing(viewCard)}
                 className="rounded-xl bg-violet-600 px-5 py-3 font-bold text-white hover:bg-violet-700"
               >
@@ -710,6 +954,7 @@ export default function MyFlashcardsPage() {
         </div>
       )}
 
+      {/* Edit flashcard dialog */}
       {editingCard && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm"
@@ -735,6 +980,7 @@ export default function MyFlashcardsPage() {
                 </h2>
               </div>
               <button
+                type="button"
                 disabled={saving}
                 onClick={() => setEditingCard(null)}
                 aria-label="Close editor"
@@ -813,9 +1059,13 @@ export default function MyFlashcardsPage() {
                   }
                   className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
                 >
-                  <option value="concept">Concept</option>
-                  <option value="definition">Definition</option>
-                  <option value="formula">Formula</option>
+                  {CATEGORY_OPTIONS.filter(
+                    (category) => category.value !== "All"
+                  ).map((category) => (
+                    <option key={category.value} value={category.value}>
+                      {category.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 

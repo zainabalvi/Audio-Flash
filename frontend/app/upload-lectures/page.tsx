@@ -9,6 +9,57 @@ const API_URL = "http://127.0.0.1:8000";
 const CURRENT_CARD_IDS_KEY = "audio_flash_current_card_ids";
 const TOKEN_KEY = "audio_flash_token";
 
+async function safeFetch(
+  url: string,
+  options?: RequestInit
+): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch {
+    throw new Error(
+      "Cannot connect to Audio Flash. Please make sure the backend is running at http://127.0.0.1:8000 and try again."
+    );
+  }
+}
+
+function getFriendlyError(
+  status: number,
+  detail: unknown,
+  fallback: string
+): string {
+  if (status === 413) {
+    return "This audio file is too large. Please choose a smaller file (maximum 25 MB).";
+  }
+
+  if (status === 415) {
+    return "This audio format is not supported. Please use OGG, MP3, WAV, or M4A.";
+  }
+
+  if (status === 422) {
+    return typeof detail === "string" && detail.trim()
+      ? detail
+      : "Some information is missing or invalid. Please check your input and try again.";
+  }
+
+  if (status === 502 || status === 503 || status === 504) {
+    return "The transcription or AI service is temporarily unavailable. Please wait a moment and try again.";
+  }
+
+  if (status >= 500) {
+    return "Audio Flash encountered a server error. Please check that the backend is running and try again.";
+  }
+
+  if (status === 401 || status === 403) {
+    return "Your session has expired. Please log in again.";
+  }
+
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+
+  return fallback;
+}
+
 type Flashcard = {
   id: number;
   question: string;
@@ -192,7 +243,7 @@ export default function UploadLecturesPage() {
           return;
         }
 
-        const response = await fetch(`${API_URL}/api/flashcards/`, {
+        const response = await safeFetch(`${API_URL}/api/flashcards/`, {
           headers: {
             Authorization: `Bearer ${savedToken}`,
           },
@@ -213,9 +264,7 @@ export default function UploadLecturesPage() {
 
         const latestIds = new Set<number>(parsedIds);
 
-        setCards(
-          savedCards.filter((card) => latestIds.has(card.id))
-        );
+        setCards(savedCards.filter((card) => latestIds.has(card.id)));
       } catch {
         setCards([]);
       }
@@ -235,7 +284,23 @@ export default function UploadLecturesPage() {
         fileName.endsWith(extension)
       )
     ) {
-      setMessage("Please select an OGG, MP3, WAV, or M4A audio file.");
+      setMessage(
+        "Please select an OGG, MP3, WAV, or M4A audio file."
+      );
+      setMessageType("error");
+      return;
+    }
+
+    if (file.size === 0) {
+      setMessage("This audio file is empty. Please select another file.");
+      setMessageType("error");
+      return;
+    }
+
+    if (file.size > 25 * 1024 * 1024) {
+      setMessage(
+        "This audio file is too large. Please choose a smaller file (maximum 25 MB)."
+      );
       setMessageType("error");
       return;
     }
@@ -245,12 +310,15 @@ export default function UploadLecturesPage() {
   }
 
   async function generateCards(transcript: string) {
-    // Load the existing records before generating a new set.
-    const previousResponse = await fetch(`${API_URL}/api/flashcards/`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    // Load existing flashcards so older cards can be preserved.
+    const previousResponse = await safeFetch(
+      `${API_URL}/api/flashcards/`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
 
     if (
       previousResponse.status === 401 ||
@@ -262,7 +330,17 @@ export default function UploadLecturesPage() {
     }
 
     if (!previousResponse.ok) {
-      throw new Error("Could not check your existing flashcards.");
+      const previousError = await previousResponse
+        .json()
+        .catch(() => null);
+
+      throw new Error(
+        getFriendlyError(
+          previousResponse.status,
+          previousError?.detail,
+          "Could not check your existing flashcards."
+        )
+      );
     }
 
     const previousData = await previousResponse.json();
@@ -277,15 +355,18 @@ export default function UploadLecturesPage() {
       previousCards.map((card) => card.id)
     );
 
-    // Ask the backend to generate and save the new flashcards.
-    const response = await fetch(`${API_URL}/api/flashcards/generate`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ transcript }),
-    });
+    // Ask the backend to generate and save new flashcards.
+    const response = await safeFetch(
+      `${API_URL}/api/flashcards/generate`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ transcript }),
+      }
+    );
 
     const result = await response.json().catch(() => null);
 
@@ -298,19 +379,26 @@ export default function UploadLecturesPage() {
       throw new Error("Your session has expired. Please log in again.");
     }
 
+    // Friendly errors for transcript-based flashcard generation.
     if (!response.ok) {
       throw new Error(
-        result?.detail ||
+        getFriendlyError(
+          response.status,
+          result?.detail,
           "Flashcard generation failed. Please try again."
+        )
       );
     }
 
     // Fetch saved records after generation.
-    const cardsResponse = await fetch(`${API_URL}/api/flashcards/`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    const cardsResponse = await safeFetch(
+      `${API_URL}/api/flashcards/`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
 
     if (
       cardsResponse.status === 401 ||
@@ -322,8 +410,16 @@ export default function UploadLecturesPage() {
     }
 
     if (!cardsResponse.ok) {
+      const cardsError = await cardsResponse
+        .json()
+        .catch(() => null);
+
       throw new Error(
-        "Flashcards were generated, but could not be loaded."
+        getFriendlyError(
+          cardsResponse.status,
+          cardsError?.detail,
+          "Flashcards were generated, but could not be loaded."
+        )
       );
     }
 
@@ -335,18 +431,18 @@ export default function UploadLecturesPage() {
         ? cardsData.flashcards
         : [];
 
-    // Select cards with IDs that did not exist before generation.
+    // Identify only the cards created during this generation request.
     const newCards = savedCards.filter(
       (card) => !previousIds.has(card.id)
     );
 
     if (newCards.length === 0) {
       throw new Error(
-        "Generation finished, but no new flashcard IDs were detected. Your previous set was kept. Check how the backend saves generated cards."
+        "Generation finished, but no new flashcard IDs were detected. Your previous set was kept. Please check how the backend saves generated cards."
       );
     }
 
-    // Replace the selected set only after successful generation.
+    // Update the selected set only after successful generation.
     // Older database records are not deleted.
     localStorage.setItem(
       CURRENT_CARD_IDS_KEY,
@@ -354,6 +450,7 @@ export default function UploadLecturesPage() {
     );
 
     setCards(newCards);
+
     setMessage(
       `Success! ${newCards.length} new flashcards generated. Opening Study Mode...`
     );
@@ -386,7 +483,7 @@ export default function UploadLecturesPage() {
       setMessage(
         error instanceof Error
           ? error.message
-          : "Something went wrong."
+          : "Something went wrong. Please try again."
       );
       setMessageType("error");
     } finally {
@@ -416,13 +513,16 @@ export default function UploadLecturesPage() {
       const formData = new FormData();
       formData.append("file", audioFile);
 
-      const response = await fetch(`${API_URL}/api/audio/transcribe`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-      });
+      const response = await safeFetch(
+        `${API_URL}/api/audio/transcribe`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        }
+      );
 
       const data = await response.json().catch(() => null);
 
@@ -435,16 +535,26 @@ export default function UploadLecturesPage() {
         throw new Error("Your session has expired. Please log in again.");
       }
 
+      // Friendly errors for audio transcription.
       if (!response.ok) {
         throw new Error(
-          data?.detail || "Audio transcription failed."
+          getFriendlyError(
+            response.status,
+            data?.detail,
+            "Audio transcription failed. Please try again."
+          )
         );
       }
 
       const transcript = data?.text;
 
-      if (typeof transcript !== "string" || !transcript.trim()) {
-        throw new Error("No transcript was returned for this audio file.");
+      if (
+        typeof transcript !== "string" ||
+        !transcript.trim()
+      ) {
+        throw new Error(
+          "No transcript was returned for this audio file. Please try another recording."
+        );
       }
 
       setLectureText(transcript);
@@ -456,7 +566,7 @@ export default function UploadLecturesPage() {
       setMessage(
         error instanceof Error
           ? error.message
-          : "Something went wrong."
+          : "Something went wrong. Please try again."
       );
       setMessageType("error");
     } finally {
@@ -677,6 +787,9 @@ export default function UploadLecturesPage() {
 
               <p className="mt-2 text-sm text-slate-500">
                 Supported formats: OGG, MP3, WAV, M4A
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Maximum file size: 25 MB
               </p>
 
               <input

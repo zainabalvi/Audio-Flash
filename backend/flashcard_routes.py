@@ -90,10 +90,21 @@ def card_to_dict(card: Flashcard):
     }
 
 
+
+
 def parse_flashcards(response_text: str):
-    """Parse a JSON array, including one wrapped in Markdown code fences."""
-    text = response_text.strip()
-    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    """Parse Gemini's JSON array, including Markdown code fences."""
+    text = (response_text or "").strip()
+
+    if not text:
+        raise ValueError("Gemini returned an empty response.")
+
+    text = re.sub(
+        r"^```(?:json)?\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
     text = re.sub(r"\s*```$", "", text)
 
     try:
@@ -103,9 +114,16 @@ def parse_flashcards(response_text: str):
         end = text.rfind("]")
 
         if start == -1 or end == -1 or end < start:
-            raise ValueError("Gemini did not return a valid JSON array.")
+            raise ValueError(
+                "Gemini did not return a valid JSON array."
+            )
 
-        data = json.loads(text[start:end + 1])
+        try:
+            data = json.loads(text[start:end + 1])
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                "Gemini returned malformed JSON. Please try again."
+            ) from error
 
     if not isinstance(data, list):
         raise ValueError("Gemini response must be a JSON array.")
