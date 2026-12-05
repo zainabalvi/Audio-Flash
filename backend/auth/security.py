@@ -1,19 +1,28 @@
 
+import os
 from datetime import datetime, timedelta, timezone
 
+from dotenv import load_dotenv
 from jose import jwt
 from passlib.context import CryptContext
 
+# Load environment variables from backend/.env
+load_dotenv()
 
 # Password hashing
 pwd_context = CryptContext(
     schemes=["bcrypt"],
-    deprecated="auto"
+    deprecated="auto",
 )
 
+# JWT settings: the secret must come from .env
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 
-# JWT settings
-SECRET_KEY = "audio-flash-secret-key-change-later"
+if not SECRET_KEY:
+    raise RuntimeError(
+        "JWT_SECRET_KEY is missing. Add it to the backend .env file."
+    )
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
@@ -28,7 +37,7 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 def create_access_token(
     data: dict,
-    expires_delta: timedelta | None = None
+    expires_delta: timedelta | None = None,
 ) -> str:
     to_encode = data.copy()
 
@@ -44,17 +53,16 @@ def create_access_token(
     return jwt.encode(
         to_encode,
         SECRET_KEY,
-        algorithm=ALGORITHM
+        algorithm=ALGORITHM,
     )
 
 
 def verify_access_token(token: str):
     try:
-        payload = jwt.decode(
+        return jwt.decode(
             token,
             SECRET_KEY,
-            algorithms=[ALGORITHM]
+            algorithms=[ALGORITHM],
         )
-        return payload
     except Exception:
         return None

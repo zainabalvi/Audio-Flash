@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useToast } from "../ToastProvider";
 
 const API_URL = "http://127.0.0.1:8000";
 const TOKEN_KEY = "audio_flash_token";
@@ -52,6 +53,7 @@ function categoryLabel(category?: string | null) {
 
 export default function MyFlashcardsPage() {
   const router = useRouter();
+  const { showToast } = useToast();
 
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [loading, setLoading] = useState(true);
@@ -122,7 +124,9 @@ export default function MyFlashcardsPage() {
             const latestIds = new Set(ids.map((id) => String(id)));
 
             setFlashcards(
-              allCards.filter((card) => latestIds.has(String(card.id)))
+              allCards.filter((card) =>
+                latestIds.has(String(card.id))
+              )
             );
           } else {
             setFlashcards(allCards);
@@ -253,8 +257,10 @@ export default function MyFlashcardsPage() {
                 ...updatedCard,
                 question:
                   updatedCard.question ?? editValues.question.trim(),
-                answer: updatedCard.answer ?? editValues.answer.trim(),
-                category: updatedCard.category ?? editValues.category,
+                answer:
+                  updatedCard.answer ?? editValues.answer.trim(),
+                category:
+                  updatedCard.category ?? editValues.category,
               }
             : card
         )
@@ -262,10 +268,13 @@ export default function MyFlashcardsPage() {
 
       setEditingCard(null);
       setSuccess("Flashcard updated successfully.");
+      showToast("Flashcard updated successfully.", "success");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not update flashcard."
-      );
+      const message =
+        err instanceof Error ? err.message : "Could not update flashcard.";
+
+      setError(message);
+      showToast(message, "error");
     } finally {
       setSaving(false);
     }
@@ -339,14 +348,17 @@ export default function MyFlashcardsPage() {
       }
 
       setSuccess("Flashcard deleted successfully.");
+      showToast("Flashcard deleted successfully.", "success");
 
       if (viewCard?.id === card.id) {
         setViewCard(null);
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not delete flashcard."
-      );
+      const message =
+        err instanceof Error ? err.message : "Could not delete flashcard.";
+
+      setError(message);
+      showToast(message, "error");
     } finally {
       setDeletingId(null);
     }
@@ -478,17 +490,26 @@ export default function MyFlashcardsPage() {
         setSuccess(
           `${deletedIds.length} flashcard(s) deleted successfully.`
         );
+
+        showToast(
+          `${deletedIds.length} flashcard(s) deleted successfully.`,
+          "success"
+        );
       }
 
       if (failedIds.length > 0) {
-        setError(
-          `${failedIds.length} flashcard(s) could not be deleted. Please try again.`
-        );
+        const message =
+          `${failedIds.length} flashcard(s) could not be deleted. Please try again.`;
+
+        setError(message);
+        showToast(message, "error");
       }
     } catch {
-      setError(
-        "An unexpected error occurred while deleting selected flashcards."
-      );
+      const message =
+        "An unexpected error occurred while deleting selected flashcards.";
+
+      setError(message);
+      showToast(message, "error");
     } finally {
       setDeletingSelected(false);
     }
@@ -698,9 +719,7 @@ export default function MyFlashcardsPage() {
                 }
                 className="rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {deletingSelected
-                  ? "Deleting selected..."
-                  : "Delete Selected"}
+                {deletingSelected ? "Deleting selected..." : "Delete Selected"}
               </button>
             </div>
 

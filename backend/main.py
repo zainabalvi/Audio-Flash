@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from auth.routes import router as auth_router
 from flashcard_routes import router as flashcard_router
 from job_routes import router as job_router
+from admin_routes import router as admin_router
 from database import Base, engine
 import models
 
@@ -68,6 +69,7 @@ Base.metadata.create_all(bind=engine)
 app.include_router(auth_router)
 app.include_router(flashcard_router)
 app.include_router(job_router)
+app.include_router(admin_router)
 
 
 # --------------------------------------------------

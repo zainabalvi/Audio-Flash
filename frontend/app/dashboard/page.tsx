@@ -30,6 +30,7 @@ export default function DashboardPage() {
   const router = useRouter();
 
   const [username, setUsername] = useState("Student");
+  const [role, setRole] = useState("student");
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [message, setMessage] = useState("Checking your account...");
   const [ready, setReady] = useState(false);
@@ -67,6 +68,11 @@ export default function DashboardPage() {
         if (cancelled) return;
 
         setUsername(user.username || user.email || "Student");
+        setRole(
+          typeof user.role === "string"
+            ? user.role.toLowerCase()
+            : "student"
+        );
 
         const cardsResponse = await fetch(`${API_URL}/api/flashcards/`, {
           headers: {
@@ -391,7 +397,9 @@ export default function DashboardPage() {
             <p className="truncate text-sm font-extrabold text-slate-800">
               {username}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-400">Student account</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+  {role === "admin" ? "Admin account" : "Student account"}
+</p>
           </div>
           <button
             onClick={logout}

@@ -28,6 +28,9 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=current_utc_time)
 
+    # Role-based access control: student or admin
+    role = Column(String(20), default="student", nullable=False)
+
 
 class Flashcard(Base):
     __tablename__ = "flashcards"
