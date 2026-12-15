@@ -1,4 +1,4 @@
-
+﻿
 import json
 import logging
 import os
@@ -363,7 +363,7 @@ async def start_audio_job(
                 detail="Use an OGG, MP3, WAV, or M4A audio file.",
             )
 
-        audio_data = await file.read()
+        audio_data = await file.read(MAX_AUDIO_SIZE + 1)
 
         if not audio_data:
             raise HTTPException(status_code=400, detail="The audio file is empty.")
@@ -409,3 +409,4 @@ def get_job_status(
         raise HTTPException(status_code=404, detail="Processing job not found.")
 
     return job_to_dict(job)
+

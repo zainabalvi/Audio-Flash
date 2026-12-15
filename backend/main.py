@@ -1,4 +1,4 @@
-
+﻿
 import os
 import logging
 
@@ -169,7 +169,7 @@ async def upload_audio(file: UploadFile = File(...)):
     validate_audio_file(file)
 
     try:
-        audio_data = await file.read()
+        audio_data = await file.read(MAX_AUDIO_SIZE + 1)
         validate_audio_size(audio_data)
 
         return {
@@ -201,7 +201,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
     validate_audio_file(file)
 
     try:
-        audio_data = await file.read()
+        audio_data = await file.read(MAX_AUDIO_SIZE + 1)
         validate_audio_size(audio_data)
 
         if not ASSEMBLYAI_API_KEY:
@@ -287,7 +287,9 @@ async def transcribe_audio(file: UploadFile = File(...)):
                 "Audio processing failed. Check the AssemblyAI API key, "
                 "internet connection, and audio file."
             ),
+            
         )
 
     finally:
         await file.close()
+
