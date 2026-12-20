@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { useToast } from "../ToastProvider";
 
 const API_URL = "http://127.0.0.1:8000";
@@ -520,18 +521,26 @@ export default function MyFlashcardsPage() {
       <div className="flex min-h-screen">
         <aside className="hidden w-64 shrink-0 flex-col border-r border-violet-100 bg-white p-6 md:flex">
           <Link href="/dashboard" className="mb-10 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 text-2xl font-black text-white shadow-lg">
-              ♬
-            </div>
-            <div>
-              <p className="text-xl font-black text-violet-950">
-                AudioFlash
-              </p>
-              <p className="text-[10px] font-bold tracking-[0.2em] text-violet-500">
-                YOUR AI STUDY PARTNER
-              </p>
-            </div>
-          </Link>
+  <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-md">
+    <Image
+      src="/logo.svg"
+      alt="Audio Flash Logo"
+      width={48}
+      height={48}
+      priority
+      className="h-full w-full object-contain"
+    />
+  </div>
+
+  <div>
+    <p className="text-xl font-black text-violet-950">
+      AudioFlash
+    </p>
+    <p className="text-[10px] font-bold tracking-[0.2em] text-violet-500">
+      YOUR AI STUDY PARTNER
+    </p>
+  </div>
+</Link>
 
           <p className="mb-3 text-xs font-bold uppercase tracking-widest text-slate-400">
             Workspace

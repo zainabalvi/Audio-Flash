@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -19,11 +18,13 @@ type Flashcard = {
 
 const navigation = [
   { href: "/dashboard", icon: "⌂", label: "Dashboard" },
-  { href: "/upload-lectures", icon: "♫", label: "Upload Lectures" },
+  { href: "/upload-lectures", icon: "🎧", label: "Upload Lectures" },
+  { href: "/meeting-recorder", icon: "🎙️", label: "Meeting Recorder" },
   { href: "/my-flashcards", icon: "▤", label: "My Flashcards" },
-  { href: "/study-cards", icon: "✧", label: "Study Mode" },
-   { href: "/lecture-history", icon: "📚", label: "Lecture History" },
-  { href: "/profile", icon: "◎", label: "My Profile" }, 
+  { href: "/study-cards", icon: "🧠", label: "Study Mode" },
+  { href: "/exam-planner", icon: "📅", label: "Exam Planner" },
+  { href: "/lecture-history", icon: "📚", label: "Lecture History" },
+  { href: "/profile", icon: "👤", label: "My Profile" },
 ];
 
 export default function DashboardPage() {

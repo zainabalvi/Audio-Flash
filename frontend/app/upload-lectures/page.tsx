@@ -2,6 +2,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -284,9 +285,7 @@ export default function UploadLecturesPage() {
         fileName.endsWith(extension)
       )
     ) {
-      setMessage(
-        "Please select an OGG, MP3, WAV, or M4A audio file."
-      );
+      setMessage("Please select an OGG, MP3, WAV, or M4A audio file.");
       setMessageType("error");
       return;
     }
@@ -310,7 +309,6 @@ export default function UploadLecturesPage() {
   }
 
   async function generateCards(transcript: string) {
-    // Load existing flashcards so older cards can be preserved.
     const previousResponse = await safeFetch(
       `${API_URL}/api/flashcards/`,
       {
@@ -355,7 +353,6 @@ export default function UploadLecturesPage() {
       previousCards.map((card) => card.id)
     );
 
-    // Ask the backend to generate and save new flashcards.
     const response = await safeFetch(
       `${API_URL}/api/flashcards/generate`,
       {
@@ -379,7 +376,6 @@ export default function UploadLecturesPage() {
       throw new Error("Your session has expired. Please log in again.");
     }
 
-    // Friendly errors for transcript-based flashcard generation.
     if (!response.ok) {
       throw new Error(
         getFriendlyError(
@@ -390,7 +386,6 @@ export default function UploadLecturesPage() {
       );
     }
 
-    // Fetch saved records after generation.
     const cardsResponse = await safeFetch(
       `${API_URL}/api/flashcards/`,
       {
@@ -431,7 +426,6 @@ export default function UploadLecturesPage() {
         ? cardsData.flashcards
         : [];
 
-    // Identify only the cards created during this generation request.
     const newCards = savedCards.filter(
       (card) => !previousIds.has(card.id)
     );
@@ -442,8 +436,6 @@ export default function UploadLecturesPage() {
       );
     }
 
-    // Update the selected set only after successful generation.
-    // Older database records are not deleted.
     localStorage.setItem(
       CURRENT_CARD_IDS_KEY,
       JSON.stringify(newCards.map((card) => card.id))
@@ -535,7 +527,6 @@ export default function UploadLecturesPage() {
         throw new Error("Your session has expired. Please log in again.");
       }
 
-      // Friendly errors for audio transcription.
       if (!response.ok) {
         throw new Error(
           getFriendlyError(
@@ -592,9 +583,17 @@ export default function UploadLecturesPage() {
       <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm">
           <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-md">
-              <AppIcon name="audio" size={25} />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-md">
+              <Image
+                src="/logo.svg"
+                alt="Audio Flash Logo"
+                width={44}
+                height={44}
+                priority
+                className="h-full w-full object-contain"
+              />
             </div>
+
             <div>
               <p className="text-lg font-extrabold tracking-tight text-slate-900">
                 Audio <span className="text-violet-700">Flash</span>
@@ -1001,9 +1000,11 @@ export default function UploadLecturesPage() {
           </section>
         )}
 
-        <footer className="mt-10 border-t border-violet-100 py-6 text-center text-sm text-slate-500">
-          <span className="font-bold text-violet-700">Audio Flash</span>
-          {" "}— your lecture, transformed into smarter study sessions.
+        <footer className="mt-10 border-t border-violet-100 py-8 text-center text-sm text-slate-500">
+          <p>
+            <span className="font-bold text-violet-700">Audio Flash</span>
+            {" "}— your lecture, transformed into smarter study sessions.
+          </p>
         </footer>
       </div>
     </main>
