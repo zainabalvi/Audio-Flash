@@ -1,6 +1,7 @@
-﻿
 import os
+import json
 import logging
+import re
 
 from dotenv import load_dotenv
 
@@ -11,6 +12,7 @@ import assemblyai as aai
 from google import genai
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from auth.routes import router as auth_router
 from flashcard_routes import router as flashcard_router
@@ -42,6 +44,28 @@ client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
 ALLOWED_EXTENSIONS = {".ogg", ".mp3", ".wav", ".m4a"}
 MAX_AUDIO_SIZE = 25 * 1024 * 1024  # 25 MiB
+MAX_TRANSCRIPT_LENGTH = 100_000
+
+
+# --------------------------------------------------
+# Request models
+# --------------------------------------------------
+
+class NotesRequest(BaseModel):
+    """Request body for generating lecture notes."""
+
+    transcript: str = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_TRANSCRIPT_LENGTH,
+        description="The lecture transcript used to generate notes.",
+    )
+    language: str = Field(
+        default="English",
+        min_length=1,
+        max_length=50,
+        description="The language in which to generate lecture notes.",
+    )
 
 
 # --------------------------------------------------
@@ -50,22 +74,25 @@ MAX_AUDIO_SIZE = 25 * 1024 * 1024  # 25 MiB
 
 app = FastAPI(title="Audio Flash API")
 
+# Allow the local frontend and deployed Vercel frontends.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://10.10.103.128:3000",
+        "https://audioflash-ai.vercel.app",
+        "https://audioflash-4v3rsd97c-audio-flash.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Creates missing tables without dropping existing data.
+# Create missing tables without dropping existing data.
 Base.metadata.create_all(bind=engine)
 
-# Register all routers.
+# Register all existing routers.
 app.include_router(auth_router)
 app.include_router(flashcard_router)
 app.include_router(job_router)
@@ -78,6 +105,7 @@ app.include_router(admin_router)
 
 def validate_audio_file(file: UploadFile):
     """Validate the uploaded filename and audio extension."""
+
     filename = (file.filename or "").strip()
 
     if not filename:
@@ -100,6 +128,7 @@ def validate_audio_file(file: UploadFile):
 
 def validate_audio_size(audio_data: bytes):
     """Reject empty audio and files larger than 25 MiB."""
+
     if not audio_data:
         raise HTTPException(
             status_code=400,
@@ -114,6 +143,29 @@ def validate_audio_size(audio_data: bytes):
                 "Please upload a file no larger than 25 MiB."
             ),
         )
+
+
+def clean_json_response(response_text: str) -> str:
+    """Remove optional Markdown code fences from Gemini's response."""
+
+    cleaned = response_text.strip()
+
+    if cleaned.startswith("```"):
+        cleaned = re.sub(
+            r"^```(?:json)?\s*",
+            "",
+            cleaned,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(
+            r"\s*```$",
+            "",
+            cleaned,
+            count=1,
+        )
+
+    return cleaned.strip()
 
 
 # --------------------------------------------------
@@ -156,6 +208,171 @@ def test_gemini():
             detail=(
                 "Gemini connection failed. Check the API key, "
                 "model availability, and API quota."
+            ),
+        )
+
+
+# --------------------------------------------------
+# Generate lecture summary and important notes
+# --------------------------------------------------
+
+@app.post("/api/notes/generate")
+def generate_notes(request: NotesRequest):
+    """Generate lecture notes from a transcript in the selected language."""
+
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is missing from backend .env.",
+        )
+
+    transcript = request.transcript.strip()
+    language = request.language.strip()
+
+    if not transcript:
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a lecture transcript.",
+        )
+
+    if not language:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select a language for the lecture notes.",
+        )
+
+    prompt = f"""
+You are an educational assistant for university students.
+
+Create clear, accurate study notes from the lecture transcript below.
+
+LANGUAGE REQUIREMENTS:
+1. Write all notes in {language}.
+2. Use simple, student-friendly language.
+3. Keep technical terms, names, and formulas accurate.
+4. Preserve the meaning of the original transcript.
+5. Do not invent facts or unsupported information.
+
+NOTES REQUIREMENTS:
+1. Write a clear, concise summary of the lecture.
+2. Extract the most important concepts and ideas.
+3. Include definitions, formulas, technical terms, and examples
+   when they appear in the transcript.
+4. Explain formulas and their variables when enough information
+   is available.
+5. Organize important notes into meaningful sections.
+6. If the transcript is unclear or incomplete, do not guess.
+7. Return valid JSON only, without Markdown or commentary.
+8. The important_notes field must be a list of objects, each
+   containing a heading and a content field.
+9. If no formula appears in the transcript, do not invent one.
+
+Use exactly this JSON structure:
+{{
+  "summary": "A short overview of the lecture.",
+  "important_notes": [
+    {{
+      "heading": "Key Concept",
+      "content": "An explanation of the main idea."
+    }}
+  ]
+}}
+
+Include only notes relevant to the actual transcript.
+All summary text, headings, and note content must be written in {language}.
+Keep the JSON keys exactly as specified above.
+
+LECTURE TRANSCRIPT:
+{transcript}
+"""
+
+    try:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+        )
+
+        response_text = (response.text or "").strip()
+
+        if not response_text:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini returned an empty notes response.",
+            )
+
+        cleaned_response = clean_json_response(response_text)
+
+        try:
+            notes_data = json.loads(cleaned_response)
+        except json.JSONDecodeError:
+            logger.error("Gemini returned invalid JSON for lecture notes.")
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Gemini returned notes in an invalid format. "
+                    "Please try generating the notes again."
+                ),
+            )
+
+        if not isinstance(notes_data, dict):
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini returned an invalid notes structure.",
+            )
+
+        summary = notes_data.get("summary")
+        important_notes = notes_data.get("important_notes")
+
+        if not isinstance(summary, str) or not summary.strip():
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini did not return a valid lecture summary.",
+            )
+
+        if not isinstance(important_notes, list):
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini did not return a valid list of important notes.",
+            )
+
+        validated_notes = []
+
+        for note in important_notes:
+            if not isinstance(note, dict):
+                continue
+
+            heading = note.get("heading")
+            content = note.get("content")
+
+            if (
+                isinstance(heading, str)
+                and heading.strip()
+                and isinstance(content, str)
+                and content.strip()
+            ):
+                validated_notes.append(
+                    {
+                        "heading": heading.strip(),
+                        "content": content.strip(),
+                    }
+                )
+
+        return {
+            "summary": summary.strip(),
+            "important_notes": validated_notes,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("Lecture notes generation failed.")
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Could not generate lecture notes. "
+                "Check Gemini model availability, API quota, "
+                "internet connection, and API configuration."
             ),
         )
 
@@ -210,7 +427,6 @@ async def transcribe_audio(file: UploadFile = File(...)):
                 detail="ASSEMBLYAI_API_KEY is missing from backend .env.",
             )
 
-        # Transcribe the uploaded audio with AssemblyAI.
         transcriber = aai.Transcriber()
         transcript = transcriber.transcribe(audio_data)
 
@@ -235,7 +451,6 @@ async def transcribe_audio(file: UploadFile = File(...)):
                 detail="No speech was detected in the audio file.",
             )
 
-        # Translation is optional. Keep the original if translation fails.
         translated_text = original_text
         translation_status = "original transcript returned"
 
@@ -287,9 +502,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
                 "Audio processing failed. Check the AssemblyAI API key, "
                 "internet connection, and audio file."
             ),
-            
         )
 
     finally:
         await file.close()
-

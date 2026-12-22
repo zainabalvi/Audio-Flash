@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL =   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const CURRENT_CARD_IDS_KEY = "audio_flash_current_card_ids";
 const TOKEN_KEY = "audio_flash_token";
 
