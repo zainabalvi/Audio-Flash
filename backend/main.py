@@ -10,7 +10,7 @@ load_dotenv()
 
 import assemblyai as aai
 from google import genai
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -42,7 +42,7 @@ if ASSEMBLYAI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
-ALLOWED_EXTENSIONS = {".ogg", ".mp3", ".wav", ".m4a"}
+ALLOWED_EXTENSIONS = {".ogg", ".mp3", ".wav", ".m4a", ".webm"}
 MAX_AUDIO_SIZE = 25 * 1024 * 1024  # 25 MiB
 MAX_TRANSCRIPT_LENGTH = 100_000
 
@@ -121,7 +121,7 @@ def validate_audio_file(file: UploadFile):
             status_code=400,
             detail=(
                 "Unsupported audio format. "
-                "Please use OGG, MP3, WAV, or M4A."
+                "Please use OGG, MP3, WAV, M4A, or WEBM."
             ),
         )
 
@@ -414,7 +414,10 @@ async def upload_audio(file: UploadFile = File(...)):
 # --------------------------------------------------
 
 @app.post("/api/audio/transcribe")
-async def transcribe_audio(file: UploadFile = File(...)):
+async def transcribe_audio(
+    file: UploadFile = File(...),
+    language: str | None = Form(None),
+):
     validate_audio_file(file)
 
     try:
@@ -428,7 +431,12 @@ async def transcribe_audio(file: UploadFile = File(...)):
             )
 
         transcriber = aai.Transcriber()
-        transcript = transcriber.transcribe(audio_data)
+        selected_language = (language or "").strip().lower()
+        if selected_language and selected_language != "auto":
+            config = aai.TranscriptionConfig(language_code=selected_language)
+            transcript = transcriber.transcribe(audio_data, config=config)
+        else:
+            transcript = transcriber.transcribe(audio_data)
 
         if transcript.status == aai.TranscriptStatus.error:
             logger.error(

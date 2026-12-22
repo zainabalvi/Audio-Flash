@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import User
-from auth.schemas import UserRegister, UserLogin, Token
+from auth.schemas import UserRegister, Token
 from auth.security import (
     hash_password,
     verify_password,

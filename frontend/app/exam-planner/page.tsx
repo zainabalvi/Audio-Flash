@@ -67,22 +67,26 @@ export default function ExamPlannerPage() {
 
   // Load saved planner data before saving any changes.
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
 
-      if (saved) {
-        const data = JSON.parse(saved);
+        if (saved) {
+          const data = JSON.parse(saved);
 
-        setSubjects(data.subjects ?? []);
-        setTasks(data.tasks ?? []);
-        setDailyHours(data.dailyHours ?? 3);
-        setGenerated(data.generated ?? false);
+          setSubjects(data.subjects ?? []);
+          setTasks(data.tasks ?? []);
+          setDailyHours(data.dailyHours ?? 3);
+          setGenerated(data.generated ?? false);
+        }
+      } catch {
+        setMessage("Could not load the saved planner.");
+      } finally {
+        setLoaded(true);
       }
-    } catch {
-      setMessage("Could not load the saved planner.");
-    } finally {
-      setLoaded(true);
-    }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Save changes only after the initial load is complete.
@@ -100,7 +104,11 @@ export default function ExamPlannerPage() {
         })
       );
     } catch {
-      setMessage("Could not save your planner in this browser.");
+      const timer = window.setTimeout(() => {
+        setMessage("Could not save your planner in this browser.");
+      }, 0);
+
+      return () => window.clearTimeout(timer);
     }
   }, [subjects, tasks, dailyHours, generated, loaded]);
 

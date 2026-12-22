@@ -76,7 +76,11 @@ export default function StudyPage() {
   }, [router]);
 
   useEffect(() => {
-    loadCards();
+    const timer = window.setTimeout(() => {
+      void loadCards();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadCards]);
 
   const currentCard = cards[currentIndex];

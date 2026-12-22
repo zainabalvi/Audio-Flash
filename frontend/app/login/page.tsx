@@ -53,7 +53,11 @@ function LoginForm() {
       localStorage.setItem("audio_flash_token", data.access_token);
 
       const next = searchParams.get("next");
-      router.push(next && next.startsWith("/") ? next : "/dashboard");
+      const safeNext =
+        next && next.startsWith("/") && !next.startsWith("//")
+          ? next
+          : "/dashboard";
+      router.push(safeNext);
     } catch {
       setMessage(
         "Unable to connect to the server. Please make sure the Audio Flash backend is running."

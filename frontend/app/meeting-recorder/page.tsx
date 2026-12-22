@@ -487,8 +487,35 @@ export default function MeetingRecorderPage() {
         );
       }
 
-      const generatedNotes =
+      const formattedSummaryAndNotes =
         typeof data === "object" &&
+        data !== null &&
+        "summary" in data &&
+        typeof data.summary === "string"
+          ? [
+              `Summary\n${data.summary.trim()}`,
+              ...("important_notes" in data && Array.isArray(data.important_notes)
+                ? data.important_notes
+                    .filter(
+                      (note: unknown): note is { heading: string; content: string } =>
+                        typeof note === "object" &&
+                        note !== null &&
+                        "heading" in note &&
+                        typeof note.heading === "string" &&
+                        "content" in note &&
+                        typeof note.content === "string"
+                    )
+                    .map(
+                      (note) =>
+                        `${note.heading.trim()}\n${note.content.trim()}`
+                    )
+                : []),
+            ].join("\n\n")
+          : "";
+
+      const generatedNotes =
+        formattedSummaryAndNotes ||
+        (typeof data === "object" &&
         data !== null &&
         "notes" in data &&
         typeof data.notes === "string"
@@ -503,7 +530,7 @@ export default function MeetingRecorderPage() {
                 "text" in data &&
                 typeof data.text === "string"
               ? data.text
-              : "";
+              : "");
 
       if (!generatedNotes.trim()) {
         throw new Error(

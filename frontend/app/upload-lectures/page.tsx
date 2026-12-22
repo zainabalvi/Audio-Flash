@@ -207,22 +207,28 @@ export default function UploadLecturesPage() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const savedToken = localStorage.getItem(TOKEN_KEY);
+    let cancelled = false;
 
-    if (!savedToken) {
-      router.replace("/login");
-      return;
-    }
+    const timer = window.setTimeout(() => {
+      const savedToken = localStorage.getItem(TOKEN_KEY);
 
-    setToken(savedToken);
-    setReady(true);
+      if (!savedToken) {
+        router.replace("/login");
+        return;
+      }
 
-    async function restoreLatestCards() {
+      setToken(savedToken);
+      setReady(true);
+
+      void restoreLatestCards(savedToken);
+    }, 0);
+
+    async function restoreLatestCards(savedToken: string) {
       try {
         const savedIds = localStorage.getItem(CURRENT_CARD_IDS_KEY);
 
         if (!savedIds) {
-          setCards([]);
+          if (!cancelled) setCards([]);
           return;
         }
 
@@ -235,12 +241,12 @@ export default function UploadLecturesPage() {
               typeof id === "number" && Number.isFinite(id)
           )
         ) {
-          setCards([]);
+          if (!cancelled) setCards([]);
           return;
         }
 
         if (parsedIds.length === 0) {
-          setCards([]);
+          if (!cancelled) setCards([]);
           return;
         }
 
@@ -251,7 +257,7 @@ export default function UploadLecturesPage() {
         });
 
         if (!response.ok) {
-          setCards([]);
+          if (!cancelled) setCards([]);
           return;
         }
 
@@ -265,13 +271,18 @@ export default function UploadLecturesPage() {
 
         const latestIds = new Set<number>(parsedIds);
 
-        setCards(savedCards.filter((card) => latestIds.has(card.id)));
+        if (!cancelled) {
+          setCards(savedCards.filter((card) => latestIds.has(card.id)));
+        }
       } catch {
-        setCards([]);
+        if (!cancelled) setCards([]);
       }
     }
 
-    void restoreLatestCards();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [router]);
 
   function handleAudioSelection(file: File | undefined) {

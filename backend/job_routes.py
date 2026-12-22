@@ -1,4 +1,4 @@
-﻿
+
 import json
 import logging
 import os
@@ -31,7 +31,7 @@ gemini_client = (
 
 router = APIRouter(prefix="/api/jobs", tags=["Background Jobs"])
 
-ALLOWED_EXTENSIONS = {".ogg", ".mp3", ".wav", ".m4a"}
+ALLOWED_EXTENSIONS = {".ogg", ".mp3", ".wav", ".m4a", ".webm"}
 MAX_AUDIO_SIZE = 25 * 1024 * 1024
 MAX_TRANSCRIPT_LENGTH = 50000
 
@@ -321,7 +321,7 @@ def job_to_dict(job):
 @router.post("/transcript", status_code=202)
 def start_transcript_job(
     request: TranscriptJobRequest,
-    background_tasks: BackgroundTasks = None,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -360,7 +360,7 @@ async def start_audio_job(
         if extension not in ALLOWED_EXTENSIONS:
             raise HTTPException(
                 status_code=400,
-                detail="Use an OGG, MP3, WAV, or M4A audio file.",
+                detail="Use an OGG, MP3, WAV, M4A, or WEBM audio file.",
             )
 
         audio_data = await file.read(MAX_AUDIO_SIZE + 1)

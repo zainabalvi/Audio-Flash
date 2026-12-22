@@ -191,7 +191,11 @@ export default function ProfilePage() {
   }, [router]);
 
   useEffect(() => {
-    void loadProfile();
+    const timer = window.setTimeout(() => {
+      void loadProfile();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadProfile]);
 
   function logout() {

@@ -148,7 +148,11 @@ export default function MyFlashcardsPage() {
   }, [router]);
 
   useEffect(() => {
-    void loadFlashcards();
+    const timer = window.setTimeout(() => {
+      void loadFlashcards();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [loadFlashcards]);
 
   const filteredCards = useMemo(() => {

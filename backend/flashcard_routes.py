@@ -25,7 +25,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 # IMPORTANT: This default is also needed here because this is a separate
 # Python module from main.py.
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
@@ -42,10 +42,19 @@ class TranscriptRequest(BaseModel):
     transcript: str = Field(min_length=1, max_length=50000)
 
 
+class FlashcardPreviewRequest(BaseModel):
+    transcript: str = Field(min_length=1, max_length=50000)
+    language: str = Field(default="English", min_length=1, max_length=50)
+
+
 class FlashcardCreate(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     answer: str = Field(min_length=1, max_length=5000)
     category: str = Field(default="concept", min_length=1, max_length=50)
+
+
+class SaveReviewedRequest(BaseModel):
+    flashcards: list[FlashcardCreate] = Field(min_length=1)
 
 
 class FlashcardUpdate(BaseModel):
@@ -193,6 +202,158 @@ def get_flashcards(
     )
 
     return [card_to_dict(card) for card in cards]
+
+
+# --------------------------------------------------
+# Preview flashcards with Gemini (without saving)
+# POST /api/flashcards/preview
+# --------------------------------------------------
+
+@router.post("/preview")
+def preview_flashcards(request: FlashcardPreviewRequest):
+    transcript = request.transcript.strip()
+    language = request.language.strip() or "English"
+
+    if not transcript:
+        raise HTTPException(
+            status_code=422,
+            detail="Lecture transcript cannot be empty.",
+        )
+
+    check_gemini()
+
+    try:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=f"""
+Create 5 useful study flashcards in {language} from the lecture transcript below.
+
+Return ONLY a valid JSON array. Do not include Markdown fences or
+any explanation outside the JSON.
+
+Every item must contain:
+- "question": a clear study question written in {language}
+- "answer": a short, accurate answer based on the transcript, written in {language}
+- "category": exactly one of "concept", "formula", or "definition"
+
+Use this format:
+[
+  {{
+    "question": "What is active recall?",
+    "answer": "Retrieving information from memory without looking at notes.",
+    "category": "definition"
+  }}
+]
+
+Do not invent information that is not supported by the transcript.
+
+LECTURE TRANSCRIPT:
+{transcript}
+""",
+        )
+
+        response_text = response.text or ""
+
+        if not response_text.strip():
+            raise ValueError("Gemini returned an empty response.")
+
+        generated_cards = parse_flashcards(response_text)
+
+        preview_cards = []
+
+        for item in generated_cards:
+            if not isinstance(item, dict):
+                continue
+
+            question = str(item.get("question", "")).strip()
+            answer = str(item.get("answer", "")).strip()
+            category = str(item.get("category", "concept")).strip().lower()
+
+            if not question or not answer:
+                continue
+
+            if category not in VALID_CATEGORIES:
+                category = "concept"
+
+            preview_cards.append(
+                {
+                    "question": question[:2000],
+                    "answer": answer[:5000],
+                    "category": category,
+                }
+            )
+
+        if not preview_cards:
+            raise ValueError(
+                "Gemini returned no cards with both a question and an answer."
+            )
+
+        return {"flashcards": preview_cards}
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("Gemini flashcard preview failed.")
+        raise HTTPException(
+            status_code=502,
+            detail="Flashcard generation failed. Please try again.",
+        )
+
+
+# --------------------------------------------------
+# Save reviewed flashcards for the current user
+# POST /api/flashcards/save-reviewed
+# --------------------------------------------------
+
+@router.post("/save-reviewed")
+def save_reviewed_flashcards(
+    request: SaveReviewedRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    saved_cards = []
+
+    for item in request.flashcards:
+        question = item.question.strip()
+        answer = item.answer.strip()
+
+        if not question or not answer:
+            raise HTTPException(
+                status_code=422,
+                detail="Every flashcard must have both a question and an answer.",
+            )
+
+        category = validate_category(item.category)
+
+        card = Flashcard(
+            user_id=current_user.id,
+            question=question,
+            answer=answer,
+            category=category,
+        )
+        db.add(card)
+        saved_cards.append(card)
+
+    try:
+        db.commit()
+
+        for card in saved_cards:
+            db.refresh(card)
+
+        return {
+            "message": "Flashcards saved successfully.",
+            "count": len(saved_cards),
+            "flashcards": [card_to_dict(card) for card in saved_cards],
+        }
+
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to save reviewed flashcards.")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save your flashcards.",
+        )
 
 
 # --------------------------------------------------

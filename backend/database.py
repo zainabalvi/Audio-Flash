@@ -1,9 +1,12 @@
 
 import os
 
+from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
+# Load environment variables from backend/.env if not already loaded.
+load_dotenv()
 
 # Use DATABASE_URL when configured; otherwise use local SQLite.
 DATABASE_URL = os.getenv(
