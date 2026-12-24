@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import logging
 import re
@@ -83,6 +83,7 @@ app.add_middleware(
         "http://10.10.103.128:3000",
         "https://audioflash-ai.vercel.app",
         "https://audioflash-4v3rsd97c-audio-flash.vercel.app",
+         "https://audio-flash-6tyk.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
